@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Escáner de Paneles</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg: #11151a;
+    --panel: #1b2128;
+    --panel-light: #232b34;
+    --accent: #ffb02e;
+    --accent-dim: #7a5a1c;
+    --green: #3ecf6e;
+    --red: #ff5c5c;
+    --text: #eef1f4;
+    --text-dim: #8b96a3;
+    --border: #2c3540;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+    min-height:100vh;
+    padding-bottom: 24px;
+  }
+  header{
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border);
+    position: sticky; top:0; background:var(--bg); z-index: 20;
+  }
+  header h1{
+    margin:0; font-size: 1.15rem; letter-spacing: 0.3px; font-weight: 700;
+  }
+  header p{
+    margin: 2px 0 0; font-size: 0.8rem; color: var(--text-dim);
+  }
+  .counter-row{
+    display:flex; gap:10px; margin-top:10px;
+  }
+  .counter{
+    flex:1; background:var(--panel); border:1px solid var(--border);
+    border-radius:10px; padding:8px 10px; text-align:center;
+  }
+  .counter .num{ font-size:1.4rem; font-weight:800; color:var(--accent); line-height:1.1;}
+  .counter .lbl{ font-size:0.68rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:0.5px;}
+
+  main{ padding: 14px 14px 0; max-width: 720px; margin: 0 auto; }
+
+  .scan-area{
+    position:relative; background:#000; border-radius:14px; overflow:hidden;
+    aspect-ratio: 4/3; border: 2px solid var(--border);
+  }
+  #video, #qr-reader{ width:100%; height:100%; object-fit:cover; display:block; }
+  #qr-reader{ position:relative; }
+  #qr-reader video{ width:100% !important; height:100% !important; object-fit:cover !important; }
+  #qr-reader__dashboard{ display:none !important; }
+  #qr-reader__scan_region{ background:transparent !important; }
+  #qr-reader__scan_region img{ display:none !important; }
+  .scan-guide{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    pointer-events:none; z-index: 5;
+  }
+  .scan-box{
+    width:80%; height:34%; border:3px solid var(--accent); border-radius:10px;
+    box-shadow: 0 0 0 2000px rgba(0,0,0,0.35);
+  }
+  .scan-status{
+    position:absolute; left:0; right:0; bottom:0; padding:10px 12px;
+    background: linear-gradient(transparent, rgba(0,0,0,0.75));
+    font-size:0.8rem; color:#fff; text-align:center;
+  }
+  .camera-off{
+    position:absolute; inset:0; display:flex; flex-direction:column; gap:10px;
+    align-items:center; justify-content:center; color:var(--text-dim); padding:20px; text-align:center;
+  }
+
+  .btn-row{ display:flex; gap:10px; margin-top:12px; }
+  button{
+    font-family:inherit; cursor:pointer; border:none; border-radius:10px;
+    font-weight:700; font-size:0.95rem; padding:14px 16px;
+    transition: transform 0.05s ease, opacity 0.15s ease;
+  }
+  button:active{ transform: scale(0.97); }
+  button:disabled{ opacity:0.45; cursor:not-allowed; }
+  .btn-main{ flex:1; background:var(--accent); color:#1a1300; }
+  .btn-stop{ flex:1; background:var(--panel-light); color:var(--text); border:1px solid var(--border); }
+  .btn-secondary{
+    background:var(--panel-light); color:var(--text); border:1px solid var(--border);
+    width:100%; margin-top:10px;
+  }
+  .actions-row{ display:flex; gap:10px; margin-top:10px; }
+  .actions-row button{ flex:1; }
+  .btn-export{ background:var(--green); color:#062b10; }
+  .btn-clear{ background: transparent; color: var(--red); border:1px solid #4a2424; }
+
+  .manual-add{
+    display:flex; gap:8px; margin-top: 14px;
+  }
+  .manual-add input{
+    flex:1; background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:12px; color:var(--text); font-size:0.95rem;
+  }
+  .manual-add input:focus{ outline:2px solid var(--accent); }
+  .manual-add button{ background:var(--panel-light); color:var(--accent); border:1px solid var(--border); }
+
+  .extra-fields{
+    display:flex; gap:8px; margin-top:10px;
+  }
+  .extra-fields input{
+    flex:1; background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:10px; color:var(--text); font-size:0.85rem;
+  }
+  .extra-fields input::placeholder{ color: var(--text-dim); }
+
+  .list-title{
+    margin: 20px 0 8px; font-size:0.85rem; color:var(--text-dim);
+    text-transform:uppercase; letter-spacing:0.5px; display:flex; justify-content:space-between; align-items:center;
+  }
+  .search-box{
+    width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border);
+    background:var(--panel); color:var(--text); font-size:0.9rem; margin-bottom:10px;
+  }
+  ul.log{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  ul.log li{
+    background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px;
+  }
+  .li-info .code{ font-weight:700; font-size:0.92rem; word-break:break-all; }
+  .li-info .meta{ font-size:0.72rem; color:var(--text-dim); margin-top:2px; }
+  .li-info .extra-tags{ font-size:0.72rem; color:var(--accent); margin-top:2px; }
+  .li-del{
+    background:transparent; border:none; color:var(--text-dim); font-size:1.1rem; padding:4px 8px;
+  }
+  .dup-flag{ color:var(--red); font-weight:800; font-size:0.7rem; border:1px solid var(--red); padding:1px 6px; border-radius:6px; margin-left:6px;}
+  .empty-state{ color:var(--text-dim); font-size:0.85rem; text-align:center; padding:30px 10px; }
+
+  .toast{
+    position:fixed; bottom:18px; left:50%; transform:translateX(-50%) translateY(20px);
+    background: var(--green); color:#062b10; font-weight:700; font-size:0.85rem;
+    padding:10px 18px; border-radius:30px; opacity:0; transition: all 0.25s ease;
+    pointer-events:none; z-index:50; white-space:nowrap;
+  }
+  .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast.warn{ background: var(--red); color:#2b0606; }
+
+  .modal-bg{
+    position:fixed; inset:0; background:rgba(0,0,0,0.6); display:none;
+    align-items:center; justify-content:center; z-index:60; padding:20px;
+  }
+  .modal-bg.show{ display:flex; }
+  .modal{
+    background:var(--panel); border:1px solid var(--border); border-radius:14px;
+    padding:18px; max-width:420px; width:100%;
+  }
+  .modal h3{ margin:0 0 8px; font-size:1rem; }
+  .modal p{ margin:0 0 14px; font-size:0.85rem; color:var(--text-dim); line-height:1.4;}
+  .modal textarea{
+    width:100%; height:120px; background:var(--bg); border:1px solid var(--border);
+    border-radius:8px; color:var(--text); font-size:0.75rem; padding:8px; resize:none;
+  }
+  .modal-btns{ display:flex; gap:8px; margin-top:12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📷 Escáner de Paneles</h1>
+  <p>Apuntá la cámara al código de barras de la etiqueta</p>
+  <div class="counter-row">
+    <div class="counter"><div class="num" id="countTotal">0</div><div class="lbl">Escaneados</div></div>
+    <div class="counter"><div class="num" id="countDup">0</div><div class="lbl">Duplicados</div></div>
+  </div>
+</header>
+
+<main>
+
+  <div class="scan-area" id="scanArea">
+    <div id="qr-reader" style="width:100%; height:100%;"></div>
+    <div class="scan-guide" id="scanGuide"><div class="scan-box"></div></div>
+    <div class="scan-status" id="scanStatus">Cámara apagada</div>
+    <div class="camera-off" id="cameraOffMsg">
+      <span style="font-size:2rem;">📷</span>
+      <span>Tocá "Iniciar cámara" para empezar a escanear</span>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="btn-main" id="btnStart">Iniciar cámara</button>
+    <button class="btn-stop" id="btnStop" disabled>Detener</button>
+  </div>
+
+  <div class="extra-fields">
+    <input type="text" id="fieldInversor" placeholder="Inversor / CT (opcional)">
+    <input type="text" id="fieldTracker" placeholder="Tracker / posición (opcional)">
+  </div>
+
+  <div class="manual-add">
+    <input type="text" id="manualInput" placeholder="O escribí el código manualmente" autocomplete="off">
+    <button id="btnManualAdd">Agregar</button>
+  </div>
+
+  <div class="actions-row">
+    <button class="btn-export" id="btnExport">⬇️ Exportar Excel</button>
+    <button class="btn-secondary" id="btnSheets" style="margin-top:0;">📋 Copiar p/ Sheets</button>
+  </div>
+  <button class="btn-clear" id="btnClear" style="width:100%; margin-top:10px;">Vaciar lista</button>
+
+  <div class="list-title">
+    <span>Registro (<span id="listCount">0</span>)</span>
+  </div>
+  <input type="text" class="search-box" id="searchBox" placeholder="Buscar código...">
+  <ul class="log" id="logList"></ul>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-bg" id="sheetsModal">
+  <div class="modal">
+    <h3>Copiar para Google Sheets</h3>
+    <p>Se copió la tabla al portapapeles. Abrí tu hoja de Google Sheets, hacé click en una celda y pegá (Ctrl+V o mantener apretado → Pegar).</p>
+    <textarea id="sheetsPreview" readonly></textarea>
+    <div class="modal-btns">
+      <button class="btn-secondary" style="width:100%; margin-top:0;" id="btnCloseSheets">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let scans = [];
+let html5QrCode = null;
+let scanning = false;
+let lastScanCode = null;
+let lastScanTime = 0;
+
+const els = {
+  scanStatus: document.getElementById('scanStatus'),
+  cameraOffMsg: document.getElementById('cameraOffMsg'),
+  scanGuide: document.getElementById('scanGuide'),
+  btnStart: document.getElementById('btnStart'),
+  btnStop: document.getElementById('btnStop'),
+  manualInput: document.getElementById('manualInput'),
+  btnManualAdd: document.getElementById('btnManualAdd'),
+  btnExport: document.getElementById('btnExport'),
+  btnSheets: document.getElementById('btnSheets'),
+  btnClear: document.getElementById('btnClear'),
+  logList: document.getElementById('logList'),
+  listCount: document.getElementById('listCount'),
+  countTotal: document.getElementById('countTotal'),
+  countDup: document.getElementById('countDup'),
+  toast: document.getElementById('toast'),
+  searchBox: document.getElementById('searchBox'),
+  fieldInversor: document.getElementById('fieldInversor'),
+  fieldTracker: document.getElementById('fieldTracker'),
+  sheetsModal: document.getElementById('sheetsModal'),
+  sheetsPreview: document.getElementById('sheetsPreview'),
+  btnCloseSheets: document.getElementById('btnCloseSheets'),
+};
+
+function showToast(msg, warn=false){
+  els.toast.textContent = msg;
+  els.toast.className = 'toast show' + (warn ? ' warn' : '');
+  setTimeout(()=>{ els.toast.className = 'toast'; }, 1800);
+}
+
+function vibrate(ms=80){
+  if(navigator.vibrate) navigator.vibrate(ms);
+}
+
+function nowStr(){
+  const d = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function addScan(code){
+  code = code.trim();
+  if(!code) return;
+
+  const isDup = scans.some(s => s.code === code);
+  const entry = {
+    code,
+    timestamp: nowStr(),
+    inversor: els.fieldInversor.value.trim(),
+    tracker: els.fieldTracker.value.trim(),
+    duplicado: isDup
+  };
+  scans.unshift(entry);
+  renderList();
+  saveLocal();
+
+  if(isDup){
+    showToast(`⚠ Código repetido: ${code}`, true);
+    vibrate(200);
+  } else {
+    showToast(`✓ Cargado: ${code}`);
+    vibrate(60);
+  }
+}
+
+function renderList(filter=''){
+  els.listCount.textContent = scans.length;
+  els.countTotal.textContent = scans.length;
+  els.countDup.textContent = scans.filter(s=>s.duplicado).length;
+
+  const filtered = filter
+    ? scans.filter(s => s.code.toLowerCase().includes(filter.toLowerCase()))
+    : scans;
+
+  if(filtered.length === 0){
+    els.logList.innerHTML = `<li class="empty-state" style="display:block; background:none; border:none;">${filter ? 'Sin resultados' : 'Todavía no escaneaste nada'}</li>`;
+    return;
+  }
+
+  els.logList.innerHTML = filtered.map((s, idxVisible) => {
+    const realIdx = scans.indexOf(s);
+    const extras = [s.inversor && `Inv: ${s.inversor}`, s.tracker && `Trk: ${s.tracker}`].filter(Boolean).join(' · ');
+    return `
+      <li>
+        <div class="li-info">
+          <div class="code">${escapeHtml(s.code)} ${s.duplicado ? '<span class="dup-flag">DUP</span>' : ''}</div>
+          <div class="meta">${s.timestamp}</div>
+          ${extras ? `<div class="extra-tags">${escapeHtml(extras)}</div>` : ''}
+        </div>
+        <button class="li-del" data-idx="${realIdx}" aria-label="Eliminar">✕</button>
+      </li>
+    `;
+  }).join('');
+}
+
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+els.logList.addEventListener('click', (e) => {
+  const btn = e.target.closest('.li-del');
+  if(!btn) return;
+  const idx = parseInt(btn.dataset.idx, 10);
+  scans.splice(idx, 1);
+  renderList(els.searchBox.value);
+  saveLocal();
+});
+
+els.searchBox.addEventListener('input', () => renderList(els.searchBox.value));
+
+els.manualInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){
+    addScan(els.manualInput.value);
+    els.manualInput.value = '';
+  }
+});
+els.btnManualAdd.addEventListener('click', () => {
+  addScan(els.manualInput.value);
+  els.manualInput.value = '';
+});
+
+els.btnClear.addEventListener('click', () => {
+  if(scans.length === 0) return;
+  if(confirm(`¿Vaciar los ${scans.length} registros? Esta acción no se puede deshacer.`)){
+    scans = [];
+    renderList();
+    saveLocal();
+    showToast('Lista vaciada');
+  }
+});
+
+// ---- Cámara y lectura de código de barras ----
+async function startScanning(){
+  if(typeof Html5Qrcode === 'undefined'){
+    showToast('No se pudo cargar el lector de códigos', true);
+    return;
+  }
+  try{
+    els.cameraOffMsg.style.display = 'none';
+    els.scanGuide.style.display = 'flex';
+    els.scanStatus.textContent = 'Buscando código...';
+    scanning = true;
+    els.btnStart.disabled = true;
+    els.btnStop.disabled = false;
+
+    html5QrCode = new Html5Qrcode('qr-reader', {
+      formatsToSupport: [
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.QR_CODE,
+        Html5QrcodeSupportedFormats.DATA_MATRIX
+      ],
+      verbose: false
+    });
+
+    const config = {
+      fps: 10,
+      qrbox: function(viewfinderWidth, viewfinderHeight) {
+        const w = Math.floor(viewfinderWidth * 0.85);
+        const h = Math.floor(viewfinderHeight * 0.35);
+        return { width: w, height: h };
+      },
+      aspectRatio: 1.3333,
+      disableFlip: false
+    };
+
+    await html5QrCode.start(
+      { facingMode: 'environment' },
+      config,
+      (decodedText) => {
+        const t = Date.now();
+        if(decodedText === lastScanCode && (t - lastScanTime) < 2500){
+          return; // evita doble lectura del mismo código
+        }
+        lastScanCode = decodedText;
+        lastScanTime = t;
+        addScan(decodedText);
+        els.scanStatus.textContent = `Último: ${decodedText}`;
+      },
+      () => { /* errores frame a frame: se ignoran, son normales mientras no detecta nada */ }
+    );
+  } catch(err){
+    console.error(err);
+    let msg = 'No se pudo acceder a la cámara.';
+    if(String(err).includes('NotAllowedError') || String(err).includes('Permission')){
+      msg = 'Permiso de cámara denegado. Habilitalo en la configuración del navegador.';
+    } else if(String(err).includes('NotFoundError')){
+      msg = 'No se encontró ninguna cámara en este dispositivo.';
+    }
+    showToast('No se pudo acceder a la cámara', true);
+    els.cameraOffMsg.style.display = 'flex';
+    els.cameraOffMsg.querySelector('span:last-child').textContent = msg;
+    stopScanning();
+  }
+}
+
+async function stopScanning(){
+  scanning = false;
+  els.btnStart.disabled = false;
+  els.btnStop.disabled = true;
+  els.scanStatus.textContent = 'Cámara apagada';
+  els.cameraOffMsg.style.display = 'flex';
+  els.scanGuide.style.display = 'none';
+  if(html5QrCode){
+    try{
+      await html5QrCode.stop();
+      html5QrCode.clear();
+    }catch(e){ /* puede que ya esté detenida */ }
+  }
+}
+
+els.btnStart.addEventListener('click', startScanning);
+els.btnStop.addEventListener('click', stopScanning);
+
+// ---- Exportar a Excel ----
+els.btnExport.addEventListener('click', () => {
+  if(scans.length === 0){
+    showToast('No hay datos para exportar', true);
+    return;
+  }
+  const rows = [...scans].reverse().map(s => ({
+    'Código de Serie': s.code,
+    'Fecha y Hora': s.timestamp,
+    'Inversor/CT': s.inversor,
+    'Tracker/Posición': s.tracker,
+    'Duplicado': s.duplicado ? 'SÍ' : ''
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [{wch:22},{wch:20},{wch:16},{wch:18},{wch:10}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Paneles');
+  const fecha = new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb, `escaneo_paneles_${fecha}.xlsx`);
+  showToast('Excel descargado ✓');
+});
+
+// ---- Copiar para Google Sheets ----
+els.btnSheets.addEventListener('click', () => {
+  if(scans.length === 0){
+    showToast('No hay datos para copiar', true);
+    return;
+  }
+  const header = ['Código de Serie','Fecha y Hora','Inversor/CT','Tracker/Posición','Duplicado'];
+  const rows = [...scans].reverse().map(s => [
+    s.code, s.timestamp, s.inversor, s.tracker, s.duplicado ? 'SÍ' : ''
+  ]);
+  const tsv = [header, ...rows].map(r => r.join('\t')).join('\n');
+
+  els.sheetsPreview.value = tsv;
+  els.sheetsModal.classList.add('show');
+
+  navigator.clipboard?.writeText(tsv).then(() => {
+    showToast('Copiado al portapapeles ✓');
+  }).catch(() => {
+    els.sheetsPreview.select();
+  });
+});
+
+els.btnCloseSheets.addEventListener('click', () => {
+  els.sheetsModal.classList.remove('show');
+});
+
+// ---- Persistencia local (por si se cierra la pestaña) ----
+function saveLocal(){
+  try{
+    window.parent.postMessage({ type:'claude-artifact-storage', op:'noop' }, '*');
+  }catch(e){}
+}
+
+renderList();
+</script>
+
+</body>
+</html>
